@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: 09.10.2026 klo 02:24
+-- Generation Time: 05.12.2026 klo 16:30
 -- Palvelimen versio: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -71527,6 +71527,7 @@ INSERT INTO `country` (`iso_country`, `name`, `continent`, `wikipedia_link`, `ke
 CREATE TABLE `game` (
   `id` int(11) NOT NULL,
   `account_id` int(11) NOT NULL,
+  `slot` int(11) DEFAULT NULL,
   `last_played` datetime NOT NULL DEFAULT current_timestamp(),
   `location` varchar(10) NOT NULL DEFAULT 'EFHK',
   `wincon` varchar(10) DEFAULT NULL
@@ -71614,13 +71615,13 @@ ALTER TABLE `visited_locations`
 -- AUTO_INCREMENT for table `account`
 --
 ALTER TABLE `account`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=15;
 
 --
 -- AUTO_INCREMENT for table `game`
 --
 ALTER TABLE `game`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=35;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=58;
 
 --
 -- Rajoitteet vedostauluille

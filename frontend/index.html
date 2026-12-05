@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Metropolia projekti</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
     <script src="game.js" defer></script>
 </head>
 <body>
@@ -65,13 +67,40 @@
         </div>
 
     
-        <div class="login-box" id="game-view" hidden>
-            <h1>Peli</h1>
-            <p>Valittu tallennus: <strong id="selected-save"></strong></p>
-            <p>Peli käynnistyisi tästä.</p>
-            <button type="button" id="back-btn">Takaisin tallennuksiin</button>
+    </main>
+
+    <section id="game-view" class="game" hidden>
+        <div id="scene" class="scene"></div>
+
+        <div class="status">
+            <strong id="airport-name"></strong>
+            <span id="airport-info"></span>
+            <span id="fuel-info"></span>
+            <span id="weather-info"></span>
         </div>
 
-    </main>
+        <div class="corner">
+            <button type="button" id="backpack-btn" title="Tavaraluettelo">&#127890;</button>
+            <div id="map"></div>
+        </div>
+
+        <div class="dialogue">
+            <div id="speaker" class="speaker" hidden></div>
+            <p id="dialogue-text"></p>
+            <ol id="options" class="options"></ol>
+            <form id="icao-form" hidden>
+                <input type="text" id="icao-input" maxlength="10" placeholder="ICAO-koodi" autocomplete="off">
+                <button type="submit">OK</button>
+            </form>
+        </div>
+
+        <div id="inventory-modal" class="modal" hidden>
+            <div class="modal-box">
+                <h2>Tavaraluettelo</h2>
+                <ul id="inventory-list"></ul>
+                <button type="button" id="inventory-close">Sulje</button>
+            </div>
+        </div>
+    </section>
 </body>
 </html>

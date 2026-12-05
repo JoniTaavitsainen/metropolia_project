@@ -7,6 +7,7 @@ from flask import Flask, jsonify, request, send_from_directory, session
 
 import sql
 from auth import authenticate_user, create_user
+from game_engine import Game, GameError, fetch_weather, get_airport
 
 FRONTEND_DIR = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "frontend")
@@ -128,19 +129,26 @@ def list_saves():
 
     account_id = _current_account_id()
     rows = sql.sql_result(
-        "SELECT id, last_played FROM game WHERE account_id = %s "
+        "SELECT id, last_played, slot FROM game WHERE account_id = %s "
         "ORDER BY last_played DESC, id DESC",
         (account_id,),
     ) or []
+    used = [slot for _, _, slot in rows if slot]
+    next_slot = max(used, default=0) + 1
+    saves = []
+    for game_id, last_played, slot in sorted(rows, key=lambda row: row[0]):
+        if not slot:
+            slot = next_slot
+            next_slot += 1
+            sql.sql_execute("UPDATE game SET slot = %s WHERE id = %s", (slot, game_id))
+        saves.append({"id": game_id, "slot": slot, "lastPlayed": str(last_played)})
+    saves.sort(key=lambda save: (save["lastPlayed"], save["id"]), reverse=True)
     stats = sql.sql_fetchone(
         "SELECT win, loss FROM account WHERE id = %s", (account_id,)
     )
     return jsonify(
         success=True,
-        saves=[
-            {"id": game_id, "lastPlayed": str(last_played)}
-            for game_id, last_played in rows
-        ],
+        saves=saves,
         wins=stats[0] if stats else 0,
         losses=stats[1] if stats else 0,
     )
@@ -152,11 +160,80 @@ def new_save():
     if denied:
         return denied
 
+    account_id = _current_account_id()
+    rows = sql.sql_result("SELECT slot FROM game WHERE account_id = %s", (account_id,)) or []
+    used_slots = {slot for (slot,) in rows}
+    slot = 1
+    while slot in used_slots:
+        slot += 1
     game_id = sql.sql_execute(
-        "INSERT INTO game (account_id, last_played) VALUES (%s, NOW())",
-        (_current_account_id(),),
+        "INSERT INTO game (account_id, slot, last_played) VALUES (%s, %s, NOW())",
+        (account_id, slot),
     )
     return jsonify(success=True, message="Tallennus luotu.", id=game_id), 201
+
+
+@app.errorhandler(GameError)
+def handle_game_error(error):
+    return _error(error.message, error.status)
+
+
+def _load_game(game_id):
+    if _current_account_id() is None:
+        raise GameError("Kirjaudu ensin sisään.", 401)
+    return Game.load(_current_account_id(), game_id)
+
+
+def _game_response(game, **extra):
+    ended = game.check_end()
+    if ended:
+        session.pop("pending", None)
+        return jsonify(success=True, ended=ended, **extra)
+    return jsonify(success=True, state=game.state(), **extra)
+
+
+@app.get("/api/saves/<int:game_id>")
+def get_game(game_id):
+    return _game_response(_load_game(game_id))
+
+
+@app.get("/api/saves/<int:game_id>/weather")
+def game_weather(game_id):
+    game = _load_game(game_id)
+    return jsonify(success=True, weather=fetch_weather(get_airport(game.icao)))
+
+
+@app.post("/api/saves/<int:game_id>/event")
+def start_event(game_id):
+    game = _load_game(game_id)
+    scene = game.start_event(str(_json_body().get("area", "")), session.get("pending"))
+    session["pending"] = scene
+    return jsonify(success=True, scene={
+        "area": scene["area"], "text": scene["text"], "choices": scene["choices"]})
+
+
+@app.post("/api/saves/<int:game_id>/event/choose")
+def choose_event(game_id):
+    game = _load_game(game_id)
+    message = game.resolve_event(session.get("pending"), _json_body().get("choice"))
+    session.pop("pending", None)
+    return _game_response(game, message=message)
+
+
+@app.post("/api/saves/<int:game_id>/travel")
+def travel(game_id):
+    game = _load_game(game_id)
+    data = _json_body()
+    game.travel(str(data.get("mode", "")), data.get("icao"))
+    session.pop("pending", None)
+    return _game_response(game)
+
+
+@app.post("/api/saves/<int:game_id>/save")
+def save_game(game_id):
+    _load_game(game_id).save()
+    session.pop("pending", None)
+    return jsonify(success=True, message="Peli tallennettu.")
 
 
 if __name__ == "__main__":

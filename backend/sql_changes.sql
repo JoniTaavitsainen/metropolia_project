@@ -120,5 +120,9 @@ ALTER TABLE `account`
   ADD COLUMN `win` INT UNSIGNED NOT NULL DEFAULT 0,
   ADD COLUMN `loss` INT UNSIGNED NOT NULL DEFAULT 0;
 
+--
 
--- --
+--fourth sql changes
+
+ALTER TABLE `game`
+  ADD COLUMN `slot` INT NULL AFTER `account_id`;

@@ -26,10 +26,6 @@ const noSaves = document.getElementById("no-saves");
 const newSaveBtn = document.getElementById("new-save-btn");
 const savesMessage = document.getElementById("saves-message");
 
-
-const selectedSave = document.getElementById("selected-save");
-const backBtn = document.getElementById("back-btn");
-
 let registerMode = false;
 
 
@@ -179,10 +175,7 @@ function renderSaves(saves) {
     saveList.replaceChildren();
     noSaves.hidden = saves.length > 0;
 
-    saves.forEach(function (save, index) {
-        // lista tulee uusin ensin, joten numero lasketaan lopusta
-        const number = saves.length - index;
-
+    saves.forEach(function (save) {
         const item = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
@@ -190,7 +183,7 @@ function renderSaves(saves) {
 
         const title = document.createElement("span");
         title.className = "title";
-        title.textContent = "Tallennus " + number;
+        title.textContent = "Tallennus " + save.slot;
 
         const meta = document.createElement("span");
         meta.className = "meta";
@@ -198,7 +191,7 @@ function renderSaves(saves) {
 
         button.append(title, meta);
         button.onclick = function () {
-            selectSave(save.id, number);
+            selectSave(save.id);
         };
 
         item.append(button);
@@ -206,10 +199,9 @@ function renderSaves(saves) {
     });
 }
 
-function selectSave(id, number) {
+function selectSave(id) {
     sessionStorage.setItem("selectedSaveId", String(id));
-    selectedSave.textContent = "Tallennus " + number;
-    showView("game");
+    startGame(id);
 }
 
 newSaveBtn.onclick = async function () {
@@ -229,10 +221,6 @@ newSaveBtn.onclick = async function () {
     }
 };
 
-backBtn.onclick = function () {
-    showView("saves");
-};
-
 logoutBtn.onclick = async function () {
     try {
         await api("/api/logout", "POST");
@@ -245,6 +233,356 @@ logoutBtn.onclick = async function () {
 };
 
 
+
+
+// ---------- peli ----------
+
+const IMAGE_EXTENSIONS = ["jpg", "png", "webp"];
+
+const sceneBox = document.getElementById("scene");
+const airportName = document.getElementById("airport-name");
+const airportInfo = document.getElementById("airport-info");
+const fuelInfo = document.getElementById("fuel-info");
+const weatherInfo = document.getElementById("weather-info");
+const speakerBox = document.getElementById("speaker");
+const dialogueText = document.getElementById("dialogue-text");
+const optionList = document.getElementById("options");
+const icaoForm = document.getElementById("icao-form");
+const icaoInput = document.getElementById("icao-input");
+const inventoryModal = document.getElementById("inventory-modal");
+const inventoryList = document.getElementById("inventory-list");
+
+let current = null;
+let currentOptions = [];
+let backgroundRequest = 0;
+let leafletMap = null;
+let mapMarker = null;
+
+
+function imageUrls(folder, name) {
+    return IMAGE_EXTENSIONS.map(function (ext) {
+        return "images/" + folder + "/" + name + "." + ext;
+    });
+}
+
+function imageExists(url) {
+    return new Promise(function (resolve) {
+        const img = new Image();
+        img.onload = function () { resolve(true); };
+        img.onerror = function () { resolve(false); };
+        img.src = url;
+    });
+}
+
+async function setBackground(urls) {
+    const request = ++backgroundRequest;
+    for (const url of urls) {
+        if (await imageExists(url)) {
+            if (request === backgroundRequest) {
+                sceneBox.style.backgroundImage = 'url("' + url + '")';
+            }
+            return;
+        }
+    }
+    if (request === backgroundRequest) {
+        sceneBox.style.backgroundImage = "none";
+    }
+}
+
+function showAirportBackground() {
+    setBackground(["images/main.png"]);
+}
+
+function showAreaBackground(area) {
+    setBackground(["images/" + encodeURIComponent(area) + ".png"]);
+}
+
+
+function say(text, options, speaker) {
+    speakerBox.textContent = speaker || "";
+    speakerBox.hidden = !speaker;
+    dialogueText.textContent = text;
+    icaoForm.hidden = true;
+    currentOptions = options;
+
+    optionList.replaceChildren();
+    options.forEach(function (option) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = option.label;
+        button.disabled = Boolean(option.disabled);
+        button.onclick = option.action;
+        item.append(button);
+        optionList.append(item);
+    });
+}
+
+document.addEventListener("keydown", function (event) {
+    const typing = event.target.closest("input");
+    if (gameView.hidden || typing || !inventoryModal.hidden) {
+        return;
+    }
+    const option = currentOptions[Number(event.key) - 1];
+    if (option && !option.disabled) {
+        option.action();
+    }
+});
+
+
+function renderStatus() {
+    const state = current.state;
+    airportName.textContent = state.airport.name;
+    airportInfo.textContent = state.airport.icao + (state.airport.municipality ? ", " + state.airport.municipality : "");
+    fuelInfo.textContent = "Polttoaine: " + state.fuel;
+
+    if (current.icao !== state.airport.icao) {
+        current.icao = state.airport.icao;
+        updateMap();
+        loadWeather();
+    }
+}
+
+function updateMap() {
+    const airport = current.state.airport;
+    if (typeof L === "undefined" || airport.lat === null || airport.lon === null) {
+        return;
+    }
+    const position = [airport.lat, airport.lon];
+    if (leafletMap === null) {
+        leafletMap = L.map("map", { zoomControl: false, attributionControl: false });
+        L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            { maxZoom: 17 }).addTo(leafletMap);
+    }
+    leafletMap.setView(position, 9);
+    if (mapMarker !== null) {
+        mapMarker.remove();
+    }
+    mapMarker = L.marker(position).addTo(leafletMap);
+    leafletMap.invalidateSize();
+}
+
+async function loadWeather() {
+    weatherInfo.textContent = "";
+    const id = current.id;
+    const icao = current.icao;
+    try {
+        const result = await api("/api/saves/" + id + "/weather");
+        if (current === null || current.id !== id || current.icao !== icao || !result.weather) {
+            return;
+        }
+        const w = result.weather;
+        weatherInfo.textContent = w.description + ", " + w.temperature + " °C, tuuli " + w.wind + " km/h";
+    } catch (error) {
+        weatherInfo.textContent = "";
+    }
+}
+
+
+// tavaraluettelo
+function openInventory() {
+    inventoryList.replaceChildren();
+    current.state.inventory.forEach(function (item) {
+        const li = document.createElement("li");
+        const title = document.createElement("strong");
+        title.textContent = item.name + (item.quantity > 1 ? " x" + item.quantity : "");
+        const description = document.createElement("span");
+        description.textContent = item.description;
+        li.append(title, description);
+        inventoryList.append(li);
+    });
+    inventoryModal.hidden = false;
+}
+
+document.getElementById("backpack-btn").onclick = function () {
+    if (current !== null && current.state !== null) {
+        openInventory();
+    }
+};
+document.getElementById("inventory-close").onclick = function () {
+    inventoryModal.hidden = true;
+};
+
+
+// ---------- pelin kulku ----------
+
+async function startGame(id) {
+    current = { id: id, state: null, icao: null };
+    inventoryModal.hidden = true;
+    backgroundRequest++;
+    sceneBox.style.backgroundImage = "none";
+    airportName.textContent = "";
+    airportInfo.textContent = "";
+    fuelInfo.textContent = "";
+    weatherInfo.textContent = "";
+    showView("game");
+    say("Ladataan peliä...", []);
+
+    try {
+        const result = await api("/api/saves/" + id);
+        handleResult(result, arrive);
+    } catch (error) {
+        await leaveGame();
+        showSavesMessage("Palvelimeen ei saatu yhteyttä.", false);
+    }
+}
+
+// Käsittelee palvelimen vastauksen: virhe, pelin loppu tai uusi tila.
+function handleResult(result, next) {
+    if (current === null) {
+        return;
+    }
+    if (!result.success) {
+        if (current.state === null) {
+            leaveGame().then(function () { showSavesMessage(result.message, false); });
+            return;
+        }
+        say(result.message, [{ label: "Takaisin", action: mainMenu }]);
+        return;
+    }
+    if (result.ended) {
+        showEnding(result.ended);
+        return;
+    }
+    current.state = result.state;
+    renderStatus();
+    next();
+}
+
+async function request(path, body, next) {
+    try {
+        const result = await api(path, "POST", body);
+        handleResult(result, next);
+    } catch (error) {
+        say("Palvelimeen ei saatu yhteyttä.", [{ label: "Takaisin", action: mainMenu }]);
+    }
+}
+
+function arrive() {
+    const airport = current.state.airport;
+    showAirportBackground();
+    const place = airport.municipality ? ", " + airport.municipality : "";
+    say("Saavut lentoasemalle " + airport.name + " (" + airport.icao + ")" + place + ".",
+        [{ label: "Jatka", action: mainMenu }]);
+}
+
+function mainMenu() {
+    showAirportBackground();
+    const state = current.state;
+    say("Mitä haluat tehdä?", [
+        { label: "Tutki nykyisen lentoaseman (" + state.airport.icao + ")", action: exploreMenu },
+        { label: "Avaa tavaraluettelo", action: openInventory },
+        { label: "Vaihda lentoasema", action: travelMenu },
+        { label: "Tallenna ja sulje peli", action: saveAndQuit },
+    ], state.airport.name);
+}
+
+async function saveAndQuit() {
+    try {
+        await api("/api/saves/" + current.id + "/save", "POST");
+    } catch (error) {
+        say("Tallennus epäonnistui.", [{ label: "Takaisin", action: mainMenu }]);
+        return;
+    }
+    await leaveGame();
+}
+
+function exploreMenu() {
+    showAirportBackground();
+    const options = current.state.areas.map(function (area) {
+        return {
+            label: area.finished ? area.name + " (tutkittu)" : area.name,
+            disabled: area.finished,
+            action: function () { openArea(area.name); },
+        };
+    });
+    options.push({ label: "Takaisin", action: mainMenu });
+    say("Valitse alue, jonka haluat tutkia:", options, "Tutkinta alueet");
+}
+
+async function openArea(name) {
+    try {
+        const result = await api("/api/saves/" + current.id + "/event", "POST", { area: name });
+        if (!result.success) {
+            say(result.message, [{ label: "Takaisin", action: exploreMenu }]);
+            return;
+        }
+        const scene = result.scene;
+        showAreaBackground(scene.area);
+        say(scene.text, scene.choices.map(function (label, index) {
+            return { label: label, action: function () { chooseEventOption(index); } };
+        }), scene.area);
+    } catch (error) {
+        say("Palvelimeen ei saatu yhteyttä.", [{ label: "Takaisin", action: exploreMenu }]);
+    }
+}
+
+async function chooseEventOption(index) {
+    try {
+        const result = await api("/api/saves/" + current.id + "/event/choose", "POST", { choice: index });
+        if (!result.success) {
+            say(result.message, [{ label: "Takaisin", action: exploreMenu }]);
+            return;
+        }
+        say(result.message, [{
+            label: "Jatka",
+            action: function () { handleResult(result, exploreMenu); },
+        }]);
+    } catch (error) {
+        say("Palvelimeen ei saatu yhteyttä.", [{ label: "Takaisin", action: exploreMenu }]);
+    }
+}
+
+function travelMenu() {
+    const costs = current.state.costs;
+    setBackground(["images/travel.png"]);
+    say("Lentoaseman vaihto", [
+        { label: "Vaihto ICAO-koodilla [Hinta: " + costs.icao + " polttoainetta]", action: askIcao },
+        { label: "Vaihto satunnaiseen lentoasemaan [Hinta: " + costs.random + " polttoaine]",
+          action: function () { travel("random", null); } },
+        { label: "Takaisin", action: mainMenu },
+    ]);
+}
+
+function askIcao() {
+    say("Syötä ICAO-koodi:", [{ label: "Takaisin", action: travelMenu }]);
+    icaoForm.hidden = false;
+    icaoInput.value = "";
+    icaoInput.focus();
+}
+
+icaoForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    travel("icao", icaoInput.value);
+});
+
+async function travel(mode, icao) {
+    try {
+        const result = await api("/api/saves/" + current.id + "/travel", "POST", { mode: mode, icao: icao });
+        if (!result.success) {
+            say(result.message, [{ label: "Takaisin", action: travelMenu }]);
+            return;
+        }
+        handleResult(result, arrive);
+    } catch (error) {
+        say("Palvelimeen ei saatu yhteyttä.", [{ label: "Takaisin", action: travelMenu }]);
+    }
+}
+
+function showEnding(ended) {
+    setBackground(imageUrls("endings", ended.won ? "win" : "lose"));
+    say(ended.message + "\nOikea lentoasema oli " + ended.targetName + " (" + ended.target + ").",
+        [{ label: "Takaisin valikkoon", action: leaveGame }]);
+}
+
+async function leaveGame() {
+    backgroundRequest++;
+    current = null;
+    currentOptions = [];
+    sessionStorage.removeItem("selectedSaveId");
+    showView("saves");
+    await loadSaves();
+}
 
 
 // Jos istunto on vielä voimassa (esim. sivu päivitetty), jatketaan suoraan tallennuksiin.
