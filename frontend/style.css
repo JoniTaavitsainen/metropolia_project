@@ -124,11 +124,32 @@ body {
     font-size: 14px;
 }
 
-.save-list {
-    margin: 0 0 16px;
-    padding: 0;
-    list-style: none;
+.save-list li {
+    position: relative;
+    margin-bottom: 8px;
 }
+
+.login-box .save-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-bottom: 0;
+    padding-right: 80px;
+    background: #edf4fa;
+    text-align: left;
+}
+
+.login-box .delete-save {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    width: auto;
+    margin: 0;
+    padding: 6px;
+} 
+
 
 .save-list li {
     margin-bottom: 8px;
