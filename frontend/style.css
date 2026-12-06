@@ -150,20 +150,6 @@ body {
     padding: 6px;
 } 
 
-
-.save-list li {
-    margin-bottom: 8px;
-}
-
-.login-box .save-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    background: #edf4fa;
-    text-align: left;
-}
-
 .login-box .save-item:hover,
 .login-box .save-item:focus-visible {
     border-color: #1d609d;

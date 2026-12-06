@@ -162,6 +162,8 @@ def new_save():
 
     account_id = _current_account_id()
     rows = sql.sql_result("SELECT slot FROM game WHERE account_id = %s", (account_id,)) or []
+    if len(rows) >= 5:
+        return _error("Voit luoda enintään 5 tallennusta.", 409)
     used_slots = {slot for (slot,) in rows}
     slot = 1
     while slot in used_slots:
@@ -174,14 +176,14 @@ def new_save():
 
 @app.post("/api/saves/<int:game_id>/delete")
 def delete_save(game_id):
-    denied = require_login()
+    denied = _require_login()
     if denied:
         return denied
-    account_id = current_account_id()
+    account_id = _current_account_id()
     save = sql.sql_fetchone(
         "SELECT id FROM game WHERE id = %s AND account_id = %s", (game_id, account_id))
     if save is None:
-        return error("Tallennusta ei löytynyt.", 404)
+        return _error("Tallennusta ei löytynyt.", 404)
     sql.sql_execute("DELETE FROM game WHERE id = %s AND account_id = %s", (game_id, account_id))
     return jsonify(success=True, message="Tallennus poistettu.")
 
