@@ -172,6 +172,18 @@ def new_save():
     )
     return jsonify(success=True, message="Tallennus luotu.", id=game_id), 201
 
+@app.post("/api/saves/<int:game_id>/delete")
+def delete_save(game_id):
+    denied = require_login()
+    if denied:
+        return denied
+    account_id = current_account_id()
+    save = sql.sql_fetchone(
+        "SELECT id FROM game WHERE id = %s AND account_id = %s", (game_id, account_id))
+    if save is None:
+        return error("Tallennusta ei löytynyt.", 404)
+    sql.sql_execute("DELETE FROM game WHERE id = %s AND account_id = %s", (game_id, account_id))
+    return jsonify(success=True, message="Tallennus poistettu.")
 
 @app.errorhandler(GameError)
 def handle_game_error(error):

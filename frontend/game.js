@@ -194,11 +194,35 @@ function renderSaves(saves) {
             selectSave(save.id);
         };
 
-        item.append(button);
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "delete-save";
+        deleteButton.textContent = "Poista";
+        deleteButton.setAttribute("aria-label", "Poista tallennus " + save.slot);
+        deleteButton.onclick = async function () {
+            if (!window.confirm("Haluatko poistaa tallennuksen " + save.slot + "?")) {
+                return;
+            }
+            deleteButton.disabled = true;
+            try {
+                const result = await api("/api/saves/" + save.id + "/delete", "POST");
+                if (!result.success) {
+                    showSavesMessage(result.message, false);
+                    return;
+                }
+                savesMessage.textContent = "";
+                await loadSaves();
+            } catch (error) {
+                showSavesMessage("Tallennusta ei saatu poistettua.", false);
+            } finally {
+                deleteButton.disabled = false;
+            }
+        };
+
+        item.append(button, deleteButton);
         saveList.append(item);
     });
 }
-
 function selectSave(id) {
     sessionStorage.setItem("selectedSaveId", String(id));
     startGame(id);
@@ -294,7 +318,7 @@ function showAirportBackground() {
 }
 
 function showAreaBackground(area) {
-    setBackground(["images/" + encodeURIComponent(area) + ".png"]);
+    setBackground(["images/" + encodeURIComponent(area.toLowerCase()) + ".png"]);
 }
 
 
