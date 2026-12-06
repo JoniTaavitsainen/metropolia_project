@@ -300,11 +300,14 @@ function imageExists(url) {
 
 async function setBackground(urls) {
     const request = ++backgroundRequest;
-    for (const url of urls) {
-        if (await imageExists(url)) {
-            if (request === backgroundRequest) {
-                sceneBox.style.backgroundImage = 'url("' + url + '")';
-            }
+    const candidates = urls.includes("images/main.png") ? urls : urls.concat("images/main.png");
+    for (const url of candidates) {
+        const found = await imageExists(url);
+        if (request !== backgroundRequest) {
+            return;
+        }
+        if (found) {
+            sceneBox.style.backgroundImage = 'url("' + url + '")';
             return;
         }
     }

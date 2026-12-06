@@ -124,6 +124,12 @@ body {
     font-size: 14px;
 }
 
+.save-list {
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+}
+
 .save-list li {
     position: relative;
     margin-bottom: 8px;
